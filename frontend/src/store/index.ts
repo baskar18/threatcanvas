@@ -9,13 +9,18 @@ interface AppStore {
   analyzing: boolean
   error: string | null
   mode: 'beginner' | 'advanced'
+  useAi: boolean
+  aiAvailable: boolean
+  aiProvider: string
   selectedThreat: Threat | null
+  fetchConfig: () => Promise<void>
   fetchModels: () => Promise<void>
   fetchModel: (id: string) => Promise<void>
   createModel: (data: { name: string; description?: string; nodes?: unknown[]; edges?: unknown[] }) => Promise<ThreatModel>
   updateDiagram: (modelId: string, diagram: { nodes: unknown[]; edges: unknown[] }) => Promise<void>
   deleteModel: (id: string) => Promise<void>
   setMode: (mode: 'beginner' | 'advanced') => void
+  setUseAi: (useAi: boolean) => void
   setSelectedThreat: (threat: Threat | null) => void
   pollAnalysis: (modelId: string) => Promise<void>
 }
@@ -27,7 +32,20 @@ const useStore = create<AppStore>((set, get) => ({
   analyzing: false,
   error: null,
   mode: 'beginner',
+  useAi: false,
+  aiAvailable: false,
+  aiProvider: 'openai',
   selectedThreat: null,
+
+  fetchConfig: async () => {
+    try {
+      const { data } = await api.get('/config')
+      // Default to rules engine; only enable AI by default when it is available.
+      set({ aiAvailable: !!data.ai_available, aiProvider: data.ai_provider, useAi: !!data.ai_available })
+    } catch {
+      set({ aiAvailable: false, useAi: false })
+    }
+  },
 
   fetchModels: async () => {
     set({ loading: true })
@@ -54,6 +72,7 @@ const useStore = create<AppStore>((set, get) => ({
     const { data } = await api.post('/threat-models', {
       ...payload,
       mode: get().mode,
+      use_ai: get().useAi && get().aiAvailable,
       nodes: payload.nodes || [],
       edges: payload.edges || []
     })
@@ -65,7 +84,10 @@ const useStore = create<AppStore>((set, get) => ({
   updateDiagram: async (modelId, diagram) => {
     set({ analyzing: true })
     try {
-      await api.put(`/threat-models/${modelId}/diagram`, diagram)
+      await api.put(`/threat-models/${modelId}/diagram`, {
+        ...diagram,
+        use_ai: get().useAi && get().aiAvailable
+      })
       await get().pollAnalysis(modelId)
     } catch {
       set({ analyzing: false })
@@ -78,6 +100,7 @@ const useStore = create<AppStore>((set, get) => ({
   },
 
   setMode: (mode) => set({ mode }),
+  setUseAi: (useAi) => set({ useAi }),
   setSelectedThreat: (threat) => set({ selectedThreat: threat }),
 
   pollAnalysis: async (modelId: string) => {

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { ReactFlow, Background, Controls, MiniMap, addEdge, useNodesState, useEdgesState, Connection, ReactFlowProvider } from '@xyflow/react'
+import { ReactFlow, Background, Controls, MiniMap, addEdge, useNodesState, useEdgesState, Connection, type Node, type Edge } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import useStore from '../store'
-import ComponentPalette, { COMPONENTS } from '../components/diagram/ComponentPalette'
+import ComponentPalette from '../components/diagram/ComponentPalette'
 import DiagramNodeComponent from '../components/diagram/DiagramNode'
 import AnalysisPanel from '../components/analysis/AnalysisPanel'
 import { v4 as uuidv4 } from 'uuid'
@@ -12,12 +12,17 @@ const nodeTypes = { diagramNode: DiagramNodeComponent }
 
 export default function Editor() {
   const { id } = useParams()
-  const { currentModel, fetchModel, updateDiagram, analyzing, mode, setMode } = useStore()
-  const [nodes, setNodes, onNodesChange] = useNodesState([])
-  const [edges, setEdges, onEdgesChange] = useEdgesState([])
+  const { currentModel, fetchModel, updateDiagram, analyzing, mode, setMode,
+    useAi, setUseAi, aiAvailable, aiProvider, fetchConfig } = useStore()
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([])
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [dragType, setDragType] = useState<{ type: string; label: string } | null>(null)
   const [hasChanges, setHasChanges] = useState(false)
   const reactFlowWrapper = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    fetchConfig()
+  }, [])
 
   useEffect(() => {
     if (id) fetchModel(id)
@@ -101,6 +106,23 @@ export default function Editor() {
             <p className="text-xs text-gray-400">{nodes.length} components · {edges.length} connections</p>
           </div>
           <div className="flex items-center gap-3">
+            {/* Analysis engine: deterministic rules vs AI (user preference) */}
+            <div className="flex rounded-lg border border-gray-200 overflow-hidden" title={aiAvailable ? `AI provider: ${aiProvider}` : 'No AI provider configured — set an API key to enable AI analysis'}>
+              <button
+                onClick={() => setUseAi(false)}
+                className={`px-3 py-1.5 text-xs font-medium transition-colors ${!useAi ? 'bg-emerald-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}
+              >
+                🛡️ Rules
+              </button>
+              <button
+                onClick={() => aiAvailable && setUseAi(true)}
+                disabled={!aiAvailable}
+                title={aiAvailable ? '' : 'Configure an AI provider key to enable'}
+                className={`px-3 py-1.5 text-xs font-medium transition-colors ${useAi ? 'bg-indigo-600 text-white' : 'text-gray-600 hover:bg-gray-50'} ${!aiAvailable ? 'opacity-40 cursor-not-allowed' : ''}`}
+              >
+                ✨ AI
+              </button>
+            </div>
             <div className="flex rounded-lg border border-gray-200 overflow-hidden">
               {(['beginner', 'advanced'] as const).map(m => (
                 <button

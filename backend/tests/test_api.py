@@ -15,6 +15,9 @@ def setup_db():
     Base.metadata.create_all(bind=engine)
     yield
     Base.metadata.drop_all(bind=engine)
+    # Close pooled connections before unlinking the file, otherwise the next
+    # test reuses a connection pointing at a deleted file -> "readonly database".
+    engine.dispose()
     if os.path.exists("test_tc.db"):
         os.remove("test_tc.db")
 

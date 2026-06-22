@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from app.core.config import settings
 from app.db.database import Base, engine
 from app.api.routes import threat_models, reports, auth
+from app.services.ai.provider import ai_available
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -38,6 +39,7 @@ async def get_config():
     return {
         "auth_enabled": settings.AUTH_ENABLED,
         "ai_provider": settings.AI_PROVIDER,
+        "ai_available": ai_available(),
         "version": settings.VERSION,
         "app_name": settings.APP_NAME
     }
