@@ -40,6 +40,7 @@ export interface ThreatModel {
   description?: string
   status: 'draft' | 'analyzing' | 'complete' | 'error'
   mode: 'beginner' | 'advanced'
+  use_ai?: boolean
   diagram_json?: { nodes: DiagramNode[]; edges: DiagramEdge[] }
   threats: Threat[]
   risk_summary: Record<string, number>

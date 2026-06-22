@@ -44,6 +44,7 @@ class ThreatModel(Base):
     metadata_json = Column(JSON, default=dict)
     status = Column(String, default="draft")
     mode = Column(String, default="beginner")
+    use_ai = Column(Boolean, default=False)  # rules engine by default; AI is opt-in per model
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now())
     owner = relationship("User", back_populates="threat_models")

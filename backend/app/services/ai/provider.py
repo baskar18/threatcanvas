@@ -68,3 +68,21 @@ def get_ai_provider() -> AIProvider:
     }
     cls = providers.get(settings.AI_PROVIDER, OpenAIProvider)
     return cls()
+
+def ai_available() -> bool:
+    """Whether AI analysis can actually run with the current configuration.
+
+    Used to gate the per-model 'use_ai' preference: a user can only opt into AI
+    when the feature is enabled and the selected provider is usable. Ollama is a
+    local server, so it needs no API key.
+    """
+    if not settings.AI_ENABLED:
+        return False
+    provider = settings.AI_PROVIDER
+    if provider == "openai":
+        return bool(settings.OPENAI_API_KEY)
+    if provider == "anthropic":
+        return bool(settings.ANTHROPIC_API_KEY)
+    if provider == "ollama":
+        return True
+    return False

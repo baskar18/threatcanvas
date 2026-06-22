@@ -6,6 +6,7 @@ from app.db.database import get_db
 from app.models.models import ThreatModel, Threat, RiskLevel, STRIDECategory
 from app.core.security import CurrentUser
 from app.services.ai.analyzer import generate_component_threats
+from app.services.ai.provider import ai_available
 import uuid
 
 router = APIRouter(prefix="/api/threat-models", tags=["Threat Models"])
@@ -27,6 +28,7 @@ class ThreatModelCreate(BaseModel):
     name: str
     description: Optional[str] = ""
     mode: Optional[str] = "beginner"
+    use_ai: Optional[bool] = False  # rules engine by default; AI is opt-in
     nodes: List[DiagramNode] = []
     edges: List[DiagramEdge] = []
 
@@ -51,7 +53,7 @@ async def list_threat_models(db: Session = Depends(get_db), user=CurrentUser):
         threat_count = db.query(Threat).filter(Threat.threat_model_id == m.id).count()
         result.append({
             "id": m.id, "name": m.name, "description": m.description,
-            "status": m.status, "mode": m.mode,
+            "status": m.status, "mode": m.mode, "use_ai": m.use_ai,
             "created_at": m.created_at.isoformat() if m.created_at else "",
             "threat_count": threat_count
         })
@@ -64,11 +66,14 @@ async def create_threat_model(
     db: Session = Depends(get_db),
     user=CurrentUser
 ):
+    # A user can only opt into AI when it is actually configured/available.
+    effective_use_ai = bool(payload.use_ai) and ai_available()
     model = ThreatModel(
         id=str(uuid.uuid4()),
         name=payload.name,
         description=payload.description,
         mode=payload.mode,
+        use_ai=effective_use_ai,
         diagram_json={"nodes": [n.dict() for n in payload.nodes], "edges": [e.dict() for e in payload.edges]},
         status="analyzing",
         owner_id=user.get("id")
@@ -78,9 +83,9 @@ async def create_threat_model(
     db.refresh(model)
 
     if payload.nodes:
-        background_tasks.add_task(run_stride_analysis, model.id, payload.nodes, payload.edges, payload.mode)
+        background_tasks.add_task(run_stride_analysis, model.id, payload.nodes, payload.edges, payload.mode, effective_use_ai)
 
-    return {"id": model.id, "name": model.name, "status": "analyzing"}
+    return {"id": model.id, "name": model.name, "status": "analyzing", "use_ai": effective_use_ai}
 
 @router.get("/{model_id}", response_model=dict)
 async def get_threat_model(model_id: str, db: Session = Depends(get_db), user=CurrentUser):
@@ -95,7 +100,7 @@ async def get_threat_model(model_id: str, db: Session = Depends(get_db), user=Cu
         stride_summary[t.stride_category.value] = stride_summary.get(t.stride_category.value, 0) + 1
     return {
         "id": model.id, "name": model.name, "description": model.description,
-        "status": model.status, "mode": model.mode,
+        "status": model.status, "mode": model.mode, "use_ai": model.use_ai,
         "diagram_json": model.diagram_json,
         "created_at": model.created_at.isoformat() if model.created_at else "",
         "updated_at": model.updated_at.isoformat() if model.updated_at else "",
@@ -117,12 +122,15 @@ async def update_diagram(
     if not model:
         raise HTTPException(status_code=404, detail="Not found")
     model.diagram_json = payload
+    # Allow the request to change the AI preference; otherwise keep the model's.
+    if "use_ai" in payload:
+        model.use_ai = bool(payload.get("use_ai")) and ai_available()
     model.status = "analyzing"
     db.commit()
     nodes = [DiagramNode(**n) for n in payload.get("nodes", [])]
     edges = [DiagramEdge(**e) for e in payload.get("edges", [])]
-    background_tasks.add_task(run_stride_analysis, model_id, nodes, edges, model.mode)
-    return {"status": "analyzing", "message": "STRIDE analysis started"}
+    background_tasks.add_task(run_stride_analysis, model_id, nodes, edges, model.mode, model.use_ai)
+    return {"status": "analyzing", "message": "STRIDE analysis started", "use_ai": model.use_ai}
 
 @router.delete("/{model_id}", response_model=dict)
 async def delete_threat_model(model_id: str, db: Session = Depends(get_db), user=CurrentUser):
@@ -133,7 +141,7 @@ async def delete_threat_model(model_id: str, db: Session = Depends(get_db), user
     db.commit()
     return {"deleted": True}
 
-async def run_stride_analysis(model_id: str, nodes: list, edges: list, mode: str):
+async def run_stride_analysis(model_id: str, nodes: list, edges: list, mode: str, use_ai: bool = False):
     from app.db.database import SessionLocal
     db = SessionLocal()
     try:
@@ -150,7 +158,7 @@ async def run_stride_analysis(model_id: str, nodes: list, edges: list, mode: str
         for node in nodes:
             node_dict = node.dict() if hasattr(node, 'dict') else node
             connections = edge_map.get(node_dict.get("id", ""), [])
-            threats = await generate_component_threats(node_dict, connections, mode)
+            threats = await generate_component_threats(node_dict, connections, mode, use_ai)
             for t in threats:
                 try:
                     risk_val = t.get("risk_level", "medium")

@@ -11,6 +11,10 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./threatcanvas.db"
     POSTGRES_URL: Optional[str] = None
 
+    # AI is optional. ThreatCanvas runs fully on the deterministic rules engine
+    # when AI_ENABLED is false or no provider key is configured. The per-model
+    # "use_ai" preference can only turn AI on when it is actually available.
+    AI_ENABLED: bool = True
     AI_PROVIDER: str = "openai"
     OPENAI_API_KEY: Optional[str] = None
     ANTHROPIC_API_KEY: Optional[str] = None
